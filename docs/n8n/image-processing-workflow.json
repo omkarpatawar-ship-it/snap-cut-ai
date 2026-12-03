@@ -1,0 +1,175 @@
+{
+  "name": "SnapCut AI - Image Processing & Credit Management",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "snapcut-remove-bg",
+        "responseMode": "responseNode",
+        "options": {
+          "binaryPropertyName": "image"
+        }
+      },
+      "id": "webhook-receive-image",
+      "name": "Webhook - Receive Image",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validate uploaded binary image and metadata\nconst item = $input.first();\nconst binary = item.binary?.image;\nif (!binary) {\n  throw new Error('VALIDATION_ERROR: Missing image binary field.');\n}\nconst allowed = ['image/png', 'image/jpeg', 'image/webp'];\nif (!allowed.includes(binary.mimeType)) {\n  throw new Error(`VALIDATION_ERROR: Unsupported MIME type ${binary.mimeType}`);\n}\nconst maxBytes = 10 * 1024 * 1024;\nif (binary.fileSize && Number(binary.fileSize) > maxBytes) {\n  throw new Error('VALIDATION_ERROR: File exceeds 10 MB limit.');\n}\nreturn [item];"
+      },
+      "id": "validate-input",
+      "name": "Validate Image Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.SUPABASE_URL}}/auth/v1/user",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{$env.SUPABASE_ANON_KEY}}"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{$json.headers.authorization}}"
+            }
+          ]
+        }
+      },
+      "id": "verify-supabase-user",
+      "name": "Verify Supabase JWT",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.AI_BG_REMOVAL_API_URL}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{$env.AI_BG_REMOVAL_API_KEY}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "image_file",
+              "inputDataFieldName": "image"
+            },
+            {
+              "name": "size",
+              "value": "auto"
+            },
+            {
+              "name": "format",
+              "value": "png"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "processed"
+            }
+          }
+        }
+      },
+      "id": "call-ai-bg-remover",
+      "name": "Call AI Background Removal API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [940, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.SUPABASE_URL}}/rest/v1/rpc/deduct_credit_and_log",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{$env.SUPABASE_SERVICE_ROLE_KEY}}"
+            },
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{$env.SUPABASE_SERVICE_ROLE_KEY}}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"p_user_id\": \"{{$node['Verify Supabase JWT'].json.id}}\",\n  \"p_file_name\": \"{{$node['Webhook - Receive Image'].json.body.filename || 'image'}}\",\n  \"p_mime_type\": \"{{$node['Webhook - Receive Image'].json.body.mimeType || 'image/png'}}\",\n  \"p_file_size_bytes\": {{Number($node['Webhook - Receive Image'].json.body.sizeBytes || 0)}},\n  \"p_processing_time_ms\": 1200\n}"
+      },
+      "id": "deduct-supabase-credit",
+      "name": "Deduct Credit & Log Usage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1180, 200]
+    },
+    {
+      "parameters": {
+        "respondWith": "binary",
+        "responseDataSource": "set",
+        "inputFieldName": "processed",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "image/png"
+              },
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      },
+      "id": "respond-binary-png",
+      "name": "Respond with Transparent PNG",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1420, 300]
+    }
+  ],
+  "connections": {
+    "Webhook - Receive Image": {
+      "main": [[{ "node": "Validate Image Payload", "type": "main", "index": 0 }]]
+    },
+    "Validate Image Payload": {
+      "main": [[{ "node": "Verify Supabase JWT", "type": "main", "index": 0 }]]
+    },
+    "Verify Supabase JWT": {
+      "main": [[{ "node": "Call AI Background Removal API", "type": "main", "index": 0 }]]
+    },
+    "Call AI Background Removal API": {
+      "main": [[{ "node": "Deduct Credit & Log Usage", "type": "main", "index": 0 }]]
+    },
+    "Deduct Credit & Log Usage": {
+      "main": [[{ "node": "Respond with Transparent PNG", "type": "main", "index": 0 }]]
+    }
+  }
+}

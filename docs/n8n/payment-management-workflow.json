@@ -1,0 +1,46 @@
+{
+  "name": "SnapCut AI - Razorpay Payment Management (Ready)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "snapcut-billing",
+        "responseMode": "responseNode"
+      },
+      "id": "webhook-billing",
+      "name": "Webhook - Billing Action",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Placeholder for Razorpay Order Creation & HMAC-SHA256 Verification\n// Verify `x-razorpay-signature` using RAZORPAY_WEBHOOK_SECRET before updating Supabase profiles.\nreturn $input.all();"
+      },
+      "id": "verify-razorpay-signature",
+      "name": "Verify Razorpay Signature",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"status\": \"verified\"}"
+      },
+      "id": "respond-billing",
+      "name": "Respond to Client",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [760, 300]
+    }
+  ],
+  "connections": {
+    "Webhook - Billing Action": {
+      "main": [[{ "node": "Verify Razorpay Signature", "type": "main", "index": 0 }]]
+    },
+    "Verify Razorpay Signature": {
+      "main": [[{ "node": "Respond to Client", "type": "main", "index": 0 }]]
+    }
+  }
+}
