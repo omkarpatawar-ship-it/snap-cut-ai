@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
-import { LayoutDashboard, LogOut, Menu, Scissors, User, X } from 'lucide-react';
+import { History, LayoutDashboard, LogOut, Menu, Scissors, Settings2, X } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { GhostButton, GradientButton, SecondaryButton } from './Buttons';
 import { useAuth } from '@/hooks/useAuth';
@@ -98,9 +98,14 @@ export const Navbar: React.FC = () => {
                   Dashboard
                 </SecondaryButton>
               </Link>
-              <Link to="/profile">
-                <GhostButton size="sm" leftIcon={<User className="w-3.5 h-3.5" />}>
-                  Profile
+              <Link to="/history">
+                <GhostButton size="sm" leftIcon={<History className="w-3.5 h-3.5" />}>
+                  History
+                </GhostButton>
+              </Link>
+              <Link to="/settings">
+                <GhostButton size="sm" leftIcon={<Settings2 className="w-3.5 h-3.5" />}>
+                  Settings
                 </GhostButton>
               </Link>
               <GhostButton
@@ -182,9 +187,14 @@ export const Navbar: React.FC = () => {
                     Dashboard
                   </SecondaryButton>
                 </Link>
-                <Link to="/profile" onClick={() => setMobileOpen(false)}>
+                <Link to="/history" onClick={() => setMobileOpen(false)}>
                   <GhostButton className="w-full" size="md">
-                    Profile Settings
+                    History
+                  </GhostButton>
+                </Link>
+                <Link to="/settings" onClick={() => setMobileOpen(false)}>
+                  <GhostButton className="w-full" size="md">
+                    Settings
                   </GhostButton>
                 </Link>
                 <GhostButton className="w-full" size="md" onClick={handleSignOut}>

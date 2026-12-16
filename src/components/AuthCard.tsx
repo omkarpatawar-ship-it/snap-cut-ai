@@ -1,12 +1,12 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Settings2 } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 
 interface AuthCardProps {
   title: string;
   subtitle: string;
-  isSupabaseConfigured: boolean;
+  isDemoMode: boolean;
   children: React.ReactNode;
   footer?: React.ReactNode;
 }
@@ -14,7 +14,7 @@ interface AuthCardProps {
 export const AuthCard: React.FC<AuthCardProps> = ({
   title,
   subtitle,
-  isSupabaseConfigured,
+  isDemoMode,
   children,
   footer,
 }) => {
@@ -29,16 +29,13 @@ export const AuthCard: React.FC<AuthCardProps> = ({
           <p className="text-sm text-[#A1A1AA]">{subtitle}</p>
         </div>
 
-        {!isSupabaseConfigured && (
+        {isDemoMode && (
           <div className="rounded-2xl bg-[#121020] border border-[#C044FF]/50 p-4 flex items-start gap-3 text-xs">
-            <Settings2 className="w-4 h-4 text-[#C044FF] shrink-0 mt-0.5" />
+            <Sparkles className="w-4 h-4 text-[#C044FF] shrink-0 mt-0.5" />
             <div className="text-[#A1A1AA] leading-relaxed">
-              <span className="font-semibold text-white block mb-0.5">
-                Supabase Auth Not Configured
-              </span>
-              Add <code className="text-[#00D9FF]">VITE_SUPABASE_URL</code> and{' '}
-              <code className="text-[#00D9FF]">VITE_SUPABASE_ANON_KEY</code> to{' '}
-              <code className="text-[#00D9FF]">.env</code> to enable authentication.
+              <span className="font-semibold text-white block mb-0.5">Demo Mode</span>
+              Supabase credentials are not configured, so authentication is simulated in your
+              browser. Any valid email works with a password of 6+ characters.
             </div>
           </div>
         )}

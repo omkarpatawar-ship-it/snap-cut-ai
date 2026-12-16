@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { AlertCircle, RefreshCw, Settings2, ShieldCheck, Sparkles } from 'lucide-react';
 import { BeforeAfterComparison } from '@/components/BeforeAfterComparison';
@@ -8,11 +8,13 @@ import { ImageUploader } from '@/components/ImageUploader';
 import { LoadingIndicator } from '@/components/LoadingIndicator';
 import { useAuth } from '@/hooks/useAuth';
 import { useBackgroundRemoval } from '@/hooks/useBackgroundRemoval';
+import { usePreferences } from '@/hooks/usePreferences';
 import { isN8nWebhookConfigured } from '@/utils/config';
 
 export const WorkspacePage: React.FC = () => {
   const location = useLocation();
   const { user, profile } = useAuth();
+  const { preferences } = usePreferences();
   const {
     status,
     uploadedImage,
@@ -25,6 +27,7 @@ export const WorkspacePage: React.FC = () => {
   } = useBackgroundRemoval();
 
   const n8nReady = isN8nWebhookConfigured();
+  const autoDownloadedRef = useRef(false);
 
   // Accept file dropped from LandingPage hero uploader
   useEffect(() => {
@@ -34,6 +37,18 @@ export const WorkspacePage: React.FC = () => {
       window.history.replaceState({}, document.title);
     }
   }, [location.state, selectFile]);
+
+  // Honor the "auto download" preference once a fresh result is ready.
+  useEffect(() => {
+    if (status !== 'success') {
+      autoDownloadedRef.current = false;
+      return;
+    }
+    if (preferences.autoDownload && !autoDownloadedRef.current) {
+      autoDownloadedRef.current = true;
+      downloadPng();
+    }
+  }, [status, preferences.autoDownload, downloadPng]);
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
@@ -73,7 +88,8 @@ export const WorkspacePage: React.FC = () => {
           <Settings2 className="w-5 h-5 text-[#C044FF] shrink-0 mt-0.5" />
           <div className="text-xs sm:text-sm space-y-1.5">
             <p className="font-semibold text-white">
-              n8n Webhook Not Yet Configured (`VITE_N8N_WEBHOOK_URL`)
+              n8n Webhook Not Yet Configured (
+              <code className="text-[#00D9FF]">VITE_N8N_WEBHOOK_URL</code>)
             </p>
             <p className="text-[#A1A1AA] leading-relaxed">
               You can upload, validate, and preview images right now. To run real AI background
@@ -91,7 +107,7 @@ export const WorkspacePage: React.FC = () => {
           <ImageUploader onFileSelected={selectFile} />
         )}
 
-        {uploadedImage && status === 'ready' && (
+        {uploadedImage && (status === 'ready' || status === 'error') && (
           <ImagePreview
             image={uploadedImage}
             onRemoveBackground={processImage}
@@ -112,6 +128,7 @@ export const WorkspacePage: React.FC = () => {
             processed={result}
             onDownload={downloadPng}
             onReset={reset}
+            showCheckerboard={preferences.checkerboardPreview}
           />
         )}
 

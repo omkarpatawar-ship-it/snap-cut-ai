@@ -11,7 +11,7 @@ import type {
 } from '@/types';
 
 export function useBackgroundRemoval() {
-  const { session, refreshProfile } = useAuth();
+  const { session, isDemoMode, refreshProfile } = useAuth();
   const { notify } = useNotification();
 
   const [status, setStatus] = useState<ProcessingStatus>('idle');
@@ -24,12 +24,14 @@ export function useBackgroundRemoval() {
   const processedUrlRef = useRef<string | null>(null);
 
   const cleanupUrls = useCallback((onlyProcessed = false) => {
-    if (!onlyProcessed && uploadedUrlRef.current) {
+    if (!onlyProcessed && uploadedUrlRef.current?.startsWith('blob:')) {
       URL.revokeObjectURL(uploadedUrlRef.current);
       uploadedUrlRef.current = null;
     }
-    if (processedUrlRef.current) {
+    if (processedUrlRef.current?.startsWith('blob:')) {
       URL.revokeObjectURL(processedUrlRef.current);
+      processedUrlRef.current = null;
+    } else if (processedUrlRef.current) {
       processedUrlRef.current = null;
     }
   }, []);
@@ -102,7 +104,9 @@ export function useBackgroundRemoval() {
 
     try {
       const processed = await removeBackgroundViaN8n(uploadedImage.file, {
-        accessToken: session?.access_token ?? null,
+        // Demo sessions have no real token; sending one would trigger an
+        // unnecessary CORS preflight against the n8n webhook.
+        accessToken: isDemoMode ? null : session?.access_token ?? null,
         signal: controller.signal,
       });
 
@@ -139,13 +143,20 @@ export function useBackgroundRemoval() {
         variant: serviceError.code === 'BACKEND_NOT_CONFIGURED' ? 'warning' : 'error',
       });
     }
-  }, [cleanupUrls, notify, refreshProfile, session, uploadedImage]);
+  }, [cleanupUrls, isDemoMode, notify, refreshProfile, session, uploadedImage]);
 
   const downloadPng = useCallback(() => {
     if (!result || !uploadedImage) return;
     const baseName = uploadedImage.name.replace(/\.[^.]+$/, '');
     const anchor = document.createElement('a');
-    anchor.href = result.processedUrl;
+    let href = result.processedUrl;
+
+    // Force attachment download if falling back to a direct Cloudinary URL
+    if (!href.startsWith('blob:') && href.includes('/image/upload/')) {
+      href = href.replace('/image/upload/', '/image/upload/fl_attachment/');
+    }
+
+    anchor.href = href;
     anchor.download = `${baseName}-snapcut-transparent.png`;
     document.body.appendChild(anchor);
     anchor.click();

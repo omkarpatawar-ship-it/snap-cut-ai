@@ -6,8 +6,10 @@ import { GradientButton } from '@/components/Buttons';
 import { useAuth } from '@/hooks/useAuth';
 import { useNotification } from '@/hooks/useNotification';
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
 export const ForgotPasswordPage: React.FC = () => {
-  const { isConfigured, sendPasswordReset } = useAuth();
+  const { isDemoMode, sendPasswordReset } = useAuth();
   const { notify } = useNotification();
 
   const [email, setEmail] = useState('');
@@ -18,9 +20,19 @@ export const ForgotPasswordPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    setSubmitting(true);
 
-    const { error } = await sendPasswordReset(email.trim());
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setErrorMsg('Email address is required.');
+      return;
+    }
+    if (!EMAIL_PATTERN.test(trimmedEmail)) {
+      setErrorMsg('Enter a valid email address, e.g. you@example.com.');
+      return;
+    }
+
+    setSubmitting(true);
+    const { error } = await sendPasswordReset(trimmedEmail);
     setSubmitting(false);
 
     if (error) {
@@ -40,7 +52,7 @@ export const ForgotPasswordPage: React.FC = () => {
     <AuthCard
       title="Reset Your Password"
       subtitle="Enter your email address and we will send a recovery link."
-      isSupabaseConfigured={isConfigured}
+      isDemoMode={isDemoMode}
       footer={
         <Link to="/login" className="text-[#00D9FF] font-medium hover:underline">
           Back to Login
@@ -72,22 +84,21 @@ export const ForgotPasswordPage: React.FC = () => {
               <input
                 id="reset-email"
                 type="email"
-                required
+                autoComplete="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
                 placeholder="you@example.com"
-                className="w-full rounded-xl bg-[#0D0B18] border border-[#282238] pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#A1A1AA]/50 focus:outline-none focus:border-[#00D9FF]"
+                className={`w-full rounded-xl bg-[#0D0B18] border pl-10 pr-4 py-2.5 text-sm text-white placeholder:text-[#A1A1AA]/50 focus:outline-none ${
+                  errorMsg ? 'border-rose-500/70' : 'border-[#282238] focus:border-[#00D9FF]'
+                }`}
               />
             </div>
           </div>
 
-          <GradientButton
-            type="submit"
-            className="w-full"
-            size="md"
-            isLoading={submitting}
-            disabled={!isConfigured}
-          >
+          <GradientButton type="submit" className="w-full" size="md" isLoading={submitting}>
             Send Reset Link
           </GradientButton>
         </form>

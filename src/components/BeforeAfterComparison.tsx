@@ -8,6 +8,7 @@ interface BeforeAfterComparisonProps {
   processed: ProcessedImageResult;
   onDownload: () => void;
   onReset: () => void;
+  showCheckerboard?: boolean;
 }
 
 export const BeforeAfterComparison: React.FC<BeforeAfterComparisonProps> = ({
@@ -15,6 +16,7 @@ export const BeforeAfterComparison: React.FC<BeforeAfterComparisonProps> = ({
   processed,
   onDownload,
   onReset,
+  showCheckerboard = true,
 }) => {
   const [sliderPosition, setSliderPosition] = useState<number>(50);
   const [viewMode, setViewMode] = useState<'slider' | 'split'>('slider');
@@ -31,6 +33,11 @@ export const BeforeAfterComparison: React.FC<BeforeAfterComparisonProps> = ({
           {processed.processingTimeMs !== undefined && (
             <span className="text-xs text-[#A1A1AA]">
               Processed in {(processed.processingTimeMs / 1000).toFixed(2)}s
+            </span>
+          )}
+          {processed.cloudinaryPublicId && (
+            <span className="hidden sm:inline-flex text-[11px] px-2.5 py-0.5 rounded-full bg-[#121020] border border-[#282238] text-[#A1A1AA] truncate max-w-[200px]">
+              {processed.cloudinaryPublicId}
             </span>
           )}
         </div>
@@ -81,7 +88,11 @@ export const BeforeAfterComparison: React.FC<BeforeAfterComparisonProps> = ({
       {/* Comparison Viewport */}
       <div className="p-4 sm:p-6 bg-[#05050B]/70">
         {viewMode === 'slider' ? (
-          <div className="relative mx-auto max-w-3xl rounded-xl overflow-hidden border border-[#282238] select-none bg-checkerboard">
+          <div
+            className={`relative mx-auto max-w-3xl rounded-xl overflow-hidden border border-[#282238] select-none ${
+              showCheckerboard ? 'bg-checkerboard' : 'bg-[#0D0B18]'
+            }`}
+          >
             {/* Processed transparent PNG (base layer) */}
             <img
               src={processed.processedUrl}

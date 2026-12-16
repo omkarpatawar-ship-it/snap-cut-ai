@@ -30,7 +30,11 @@ export interface UploadedImageMeta {
 
 export interface ProcessedImageResult {
   processedUrl: string;
-  blob: Blob;
+  remoteImageUrl?: string;
+  originalImageUrl?: string | null;
+  cloudinaryPublicId?: string;
+  processingStatus?: string;
+  blob?: Blob;
   mimeType: string;
   processingTimeMs?: number;
   remainingCredits?: number;

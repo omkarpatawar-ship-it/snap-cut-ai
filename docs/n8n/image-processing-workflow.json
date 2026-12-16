@@ -1,5 +1,6 @@
 {
-  "name": "SnapCut AI - Image Processing & Credit Management",
+  "name": "Remove Image Background for SnapCut AI",
+  "description": "Validates uploaded images from the SnapCut AI frontend, removes backgrounds using the Clipdrop API, uploads the transparent PNG to Cloudinary under the snapcut-ai folder, and returns structured JSON. Separates binary AI processing from CDN storage with per-node retries and 4xx/5xx error branches so frontend callers never hang or receive leaked credentials.",
   "nodes": [
     {
       "parameters": {
@@ -7,62 +8,98 @@
         "path": "snapcut-remove-bg",
         "responseMode": "responseNode",
         "options": {
-          "binaryPropertyName": "image"
+          "allowedOrigins": "*"
         }
       },
-      "id": "webhook-receive-image",
-      "name": "Webhook - Receive Image",
+      "id": "a1000001-0000-4000-8000-000000000001",
+      "name": "Webhook - Receive Upload",
       "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
-      "position": [200, 300]
+      "typeVersion": 2.1,
+      "position": [220, 300],
+      "webhookId": "snapcut-remove-bg"
     },
     {
       "parameters": {
-        "jsCode": "// Validate uploaded binary image and metadata\nconst item = $input.first();\nconst binary = item.binary?.image;\nif (!binary) {\n  throw new Error('VALIDATION_ERROR: Missing image binary field.');\n}\nconst allowed = ['image/png', 'image/jpeg', 'image/webp'];\nif (!allowed.includes(binary.mimeType)) {\n  throw new Error(`VALIDATION_ERROR: Unsupported MIME type ${binary.mimeType}`);\n}\nconst maxBytes = 10 * 1024 * 1024;\nif (binary.fileSize && Number(binary.fileSize) > maxBytes) {\n  throw new Error('VALIDATION_ERROR: File exceeds 10 MB limit.');\n}\nreturn [item];"
-      },
-      "id": "validate-input",
-      "name": "Validate Image Payload",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [440, 300]
-    },
-    {
-      "parameters": {
-        "method": "GET",
-        "url": "={{$env.SUPABASE_URL}}/auth/v1/user",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
+        "mode": "manual",
+        "duplicateItem": false,
+        "includeOtherFields": true,
+        "assignments": {
+          "assignments": [
             {
-              "name": "apikey",
-              "value": "={{$env.SUPABASE_ANON_KEY}}"
-            },
-            {
-              "name": "Authorization",
-              "value": "={{$json.headers.authorization}}"
+              "id": "val-assignment-1",
+              "name": "validation",
+              "value": "={{ (() => {\n  // Inspect incoming binary file from multipart/form-data upload\n  const binaryObj = $binary || {};\n  const binaryKeys = Object.keys(binaryObj);\n  const binaryKey = binaryKeys.length > 0 ? binaryKeys[0] : '';\n  const file = binaryKey ? binaryObj[binaryKey] : null;\n\n  if (!file) {\n    return {\n      valid: false,\n      statusCode: 400,\n      error: 'missing_image',\n      message: 'No image file was provided. Send a multipart/form-data POST request containing an image file.',\n    };\n  }\n\n  const allowedMimes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];\n  const allowedExts = ['png', 'jpg', 'jpeg', 'webp'];\n  const mime = String(file.mimeType || '').toLowerCase().trim();\n  const rawName = String(file.fileName || '');\n  const extFromName = rawName.includes('.') ? rawName.split('.').pop().toLowerCase().trim() : '';\n  const ext = String(file.fileExtension || extFromName || '').toLowerCase().trim();\n\n  if (!allowedMimes.includes(mime) || (ext && !allowedExts.includes(ext))) {\n    return {\n      valid: false,\n      statusCode: 415,\n      error: 'unsupported_media_type',\n      message: `Unsupported image format (${mime || ext || 'unknown'}). Allowed formats: PNG, JPG, JPEG, WEBP.`,\n    };\n  }\n\n  // Parse n8n fileSize whether numeric bytes or human-readable string (e.g. '2.4 MB')\n  const parseFileSizeBytes = (rawSize, base64Data, fallbackBytes) => {\n    if (typeof rawSize === 'number' && Number.isFinite(rawSize)) return rawSize;\n    if (typeof rawSize === 'string') {\n      const trimmed = rawSize.trim();\n      if (/^\\d+(\\.\\d+)?$/.test(trimmed)) return Number(trimmed);\n      const match = trimmed.match(/^([\\d.]+)\\s*(B|KB|KiB|MB|MiB|GB|GiB)$/i);\n      if (match) {\n        const num = Number(match[1]);\n        const unit = match[2].toUpperCase();\n        const multipliers = {\n          B: 1,\n          KB: 1000,\n          KIB: 1024,\n          MB: 1000 * 1000,\n          MIB: 1024 * 1024,\n          GB: 1000 * 1000 * 1000,\n          GIB: 1024 * 1024 * 1024,\n        };\n        return Math.round(num * (multipliers[unit] || 1));\n      }\n    }\n    if (typeof base64Data === 'string' && base64Data.length > 0 && base64Data !== 'filesystem-v2') {\n      return Math.floor((base64Data.length * 3) / 4);\n    }\n    return Number(fallbackBytes || 0);\n  };\n\n  const maxBytes = 10 * 1024 * 1024; // 10 MB frontend default (Clipdrop hard limit is 30 MB)\n  const sizeBytes = parseFileSizeBytes(\n    file.fileSize,\n    file.data,\n    $('Webhook - Receive Upload').item.json.body?.sizeBytes\n  );\n\n  if (sizeBytes <= 0 && file.data !== 'filesystem-v2') {\n    return {\n      valid: false,\n      statusCode: 400,\n      error: 'empty_file',\n      message: 'The uploaded image file is empty.',\n    };\n  }\n\n  if (sizeBytes > maxBytes) {\n    return {\n      valid: false,\n      statusCode: 413,\n      error: 'file_too_large',\n      message: `Image file exceeds the maximum allowed size of 10 MB (received ${(sizeBytes / (1024 * 1024)).toFixed(2)} MB).`,\n    };\n  }\n\n  return {\n    valid: true,\n    statusCode: 200,\n    binaryKey,\n    fileName: rawName || `upload.${ext || 'png'}`,\n    mimeType: mime,\n    fileSizeBytes: sizeBytes,\n  };\n})() }}",
+              "type": "object"
             }
           ]
+        },
+        "options": {}
+      },
+      "id": "a1000001-0000-4000-8000-000000000002",
+      "name": "Validate Uploaded Image",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cond-is-valid-image",
+              "leftValue": "={{ $('Validate Uploaded Image').item.json.validation.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000001-0000-4000-8000-000000000003",
+      "name": "Is Image Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {\n  \"success\": false,\n  \"error\": $('Validate Uploaded Image').item.json.validation.error || 'validation_error',\n  \"message\": $('Validate Uploaded Image').item.json.validation.message || 'Uploaded image failed validation.',\n  \"original_image_url\": null,\n  \"processed_image_url\": null,\n  \"cloudinary_public_id\": null,\n  \"processing_status\": \"validation_failed\"\n} }}",
+        "options": {
+          "responseCode": "={{ $('Validate Uploaded Image').item.json.validation.statusCode || 400 }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
         }
       },
-      "id": "verify-supabase-user",
-      "name": "Verify Supabase JWT",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [680, 200]
+      "id": "a1000001-0000-4000-8000-000000000004",
+      "name": "Respond - Validation Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1000, 520]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{$env.AI_BG_REMOVAL_API_URL}}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "X-Api-Key",
-              "value": "={{$env.AI_BG_REMOVAL_API_KEY}}"
-            }
-          ]
-        },
+        "url": "https://clipdrop-api.co/remove-background/v1",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "contentType": "multipart-form-data",
         "bodyParameters": {
@@ -70,15 +107,7 @@
             {
               "parameterType": "formBinaryData",
               "name": "image_file",
-              "inputDataFieldName": "image"
-            },
-            {
-              "name": "size",
-              "value": "auto"
-            },
-            {
-              "name": "format",
-              "value": "png"
+              "inputDataFieldName": "={{ $('Validate Uploaded Image').item.json.validation.binaryKey }}"
             }
           ]
         },
@@ -86,90 +115,209 @@
           "response": {
             "response": {
               "responseFormat": "file",
-              "outputPropertyName": "processed"
+              "outputPropertyName": "processed_image"
             }
-          }
+          },
+          "timeout": 30000
         }
       },
-      "id": "call-ai-bg-remover",
-      "name": "Call AI Background Removal API",
+      "id": "a1000001-0000-4000-8000-000000000005",
+      "name": "Clipdrop - Remove Background",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [940, 300]
+      "position": [1000, 200],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_CLIPDROP_CREDENTIAL_ID",
+          "name": "Clipdrop API Key"
+        }
+      },
+      "notes": "Calls Clipdrop Remove Background API v1 using Header Auth (x-api-key). Receives binary PNG in $binary.processed_image."
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{$env.SUPABASE_URL}}/rest/v1/rpc/deduct_credit_and_log",
-        "sendHeaders": true,
-        "headerParameters": {
+        "url": "https://api.cloudinary.com/v1_1/YOUR_CLOUDINARY_CLOUD_NAME/image/upload",
+        "authentication": "none",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
           "parameters": [
             {
-              "name": "apikey",
-              "value": "={{$env.SUPABASE_SERVICE_ROLE_KEY}}"
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "processed_image"
             },
             {
-              "name": "Authorization",
-              "value": "=Bearer {{$env.SUPABASE_SERVICE_ROLE_KEY}}"
+              "name": "upload_preset",
+              "value": "YOUR_CLOUDINARY_UNSIGNED_PRESET"
             },
             {
-              "name": "Content-Type",
-              "value": "application/json"
+              "name": "folder",
+              "value": "snapcut-ai"
+            },
+            {
+              "name": "tags",
+              "value": "snapcut-ai,background-removed"
             }
           ]
         },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={\n  \"p_user_id\": \"{{$node['Verify Supabase JWT'].json.id}}\",\n  \"p_file_name\": \"{{$node['Webhook - Receive Image'].json.body.filename || 'image'}}\",\n  \"p_mime_type\": \"{{$node['Webhook - Receive Image'].json.body.mimeType || 'image/png'}}\",\n  \"p_file_size_bytes\": {{Number($node['Webhook - Receive Image'].json.body.sizeBytes || 0)}},\n  \"p_processing_time_ms\": 1200\n}"
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 30000
+        }
       },
-      "id": "deduct-supabase-credit",
-      "name": "Deduct Credit & Log Usage",
+      "id": "a1000001-0000-4000-8000-000000000006",
+      "name": "Cloudinary - Upload Transparent PNG",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1180, 200]
+      "position": [1260, 200],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput",
+      "notes": "Uploads $binary.processed_image to Cloudinary under folder 'snapcut-ai' using an unsigned upload preset. Returns secure_url and public_id."
     },
     {
       "parameters": {
-        "respondWith": "binary",
-        "responseDataSource": "set",
-        "inputFieldName": "processed",
+        "respondWith": "json",
+        "responseBody": "={{ {\n  \"success\": true,\n  \"message\": \"Background removed and uploaded successfully.\",\n  \"original_image_url\": $('Webhook - Receive Upload').item.json.body?.original_image_url || null,\n  \"processed_image_url\": $('Cloudinary - Upload Transparent PNG').item.json.secure_url,\n  \"cloudinary_public_id\": $('Cloudinary - Upload Transparent PNG').item.json.public_id,\n  \"processing_status\": \"completed\"\n} }}",
         "options": {
+          "responseCode": 200,
           "responseHeaders": {
             "entries": [
               {
                 "name": "Content-Type",
-                "value": "image/png"
-              },
-              {
-                "name": "Access-Control-Allow-Origin",
-                "value": "*"
+                "value": "application/json"
               }
             ]
           }
         }
       },
-      "id": "respond-binary-png",
-      "name": "Respond with Transparent PNG",
+      "id": "a1000001-0000-4000-8000-000000000007",
+      "name": "Respond - Success",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
-      "position": [1420, 300]
+      "position": [1540, 120]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ (() => {\n  // Sanitize upstream Clipdrop / Cloudinary failures before returning to frontend\n  const err = $json.error || {};\n  const rawMsg = String(err.message || $json.message || '');\n  const failedNode = String(err.node?.name || '');\n  const httpCode = Number(err.httpCode || err.statusCode || 0);\n\n  if (/timeout|timed out|ETIMEDOUT|ECONNABORTED/i.test(rawMsg)) {\n    return {\n      success: false,\n      error: 'upstream_timeout',\n      message: 'Processing timed out while waiting for the upstream service. Please retry.',\n      original_image_url: null,\n      processed_image_url: null,\n      cloudinary_public_id: null,\n      processing_status: 'timeout',\n    };\n  }\n\n  if (httpCode === 429 || /429|rate limit|too many/i.test(rawMsg)) {\n    return {\n      success: false,\n      error: 'rate_limit_exceeded',\n      message: 'Upstream API rate limit exceeded. Please wait briefly and try again.',\n      original_image_url: null,\n      processed_image_url: null,\n      cloudinary_public_id: null,\n      processing_status: 'rate_limited',\n    };\n  }\n\n  if (httpCode === 401 || httpCode === 402 || httpCode === 403) {\n    return {\n      success: false,\n      error: 'upstream_auth_or_quota_error',\n      message: 'Upstream authentication or quota failed. Please check n8n credentials and API credits.',\n      original_image_url: null,\n      processed_image_url: null,\n      cloudinary_public_id: null,\n      processing_status: 'upstream_auth_failed',\n    };\n  }\n\n  const isCloudinary = /cloudinary/i.test(failedNode);\n  return {\n    success: false,\n    error: isCloudinary ? 'cloudinary_upload_failed' : 'clipdrop_processing_failed',\n    message: isCloudinary\n      ? 'Background removal succeeded, but uploading the PNG to Cloudinary failed.'\n      : 'Clipdrop background removal failed. Please verify the image and try again.',\n    original_image_url: null,\n    processed_image_url: null,\n    cloudinary_public_id: null,\n    processing_status: 'failed',\n  };\n})() }}",
+        "options": {
+          "responseCode": "={{ (() => {\n  const err = $json.error || {};\n  const rawMsg = String(err.message || $json.message || '');\n  const httpCode = Number(err.httpCode || err.statusCode || 0);\n  if (/timeout|timed out|ETIMEDOUT|ECONNABORTED/i.test(rawMsg)) return 504;\n  if (httpCode === 429 || /429|rate limit/i.test(rawMsg)) return 429;\n  return 502;\n})() }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "a1000001-0000-4000-8000-000000000008",
+      "name": "Respond - Processing Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1540, 380]
     }
   ],
   "connections": {
-    "Webhook - Receive Image": {
-      "main": [[{ "node": "Validate Image Payload", "type": "main", "index": 0 }]]
+    "Webhook - Receive Upload": {
+      "main": [
+        [
+          {
+            "node": "Validate Uploaded Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
-    "Validate Image Payload": {
-      "main": [[{ "node": "Verify Supabase JWT", "type": "main", "index": 0 }]]
+    "Validate Uploaded Image": {
+      "main": [
+        [
+          {
+            "node": "Is Image Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
-    "Verify Supabase JWT": {
-      "main": [[{ "node": "Call AI Background Removal API", "type": "main", "index": 0 }]]
+    "Is Image Valid?": {
+      "main": [
+        [
+          {
+            "node": "Clipdrop - Remove Background",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - Validation Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
-    "Call AI Background Removal API": {
-      "main": [[{ "node": "Deduct Credit & Log Usage", "type": "main", "index": 0 }]]
+    "Clipdrop - Remove Background": {
+      "main": [
+        [
+          {
+            "node": "Cloudinary - Upload Transparent PNG",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - Processing Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     },
-    "Deduct Credit & Log Usage": {
-      "main": [[{ "node": "Respond with Transparent PNG", "type": "main", "index": 0 }]]
+    "Cloudinary - Upload Transparent PNG": {
+      "main": [
+        [
+          {
+            "node": "Respond - Success",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond - Processing Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
-  }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    {
+      "name": "snapcut-ai"
+    },
+    {
+      "name": "image-processing"
+    }
+  ]
 }

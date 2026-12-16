@@ -43,6 +43,11 @@ export const Footer: React.FC = () => {
                   User Dashboard
                 </Link>
               </li>
+              <li>
+                <Link to="/history" className="hover:text-white transition-colors">
+                  Processing History
+                </Link>
+              </li>
             </ul>
           </div>
 
@@ -62,6 +67,11 @@ export const Footer: React.FC = () => {
               <li>
                 <Link to="/forgot-password" className="hover:text-white transition-colors">
                   Reset Password
+                </Link>
+              </li>
+              <li>
+                <Link to="/settings" className="hover:text-white transition-colors">
+                  Settings
                 </Link>
               </li>
               <li>

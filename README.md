@@ -73,14 +73,11 @@ docs/
 2. Open **SQL Editor** and run [`docs/supabase/schema.sql`](docs/supabase/schema.sql).
 3. In **Authentication → URL Configuration**, add your local (`http://localhost:5173`) and production redirect URLs.
 
-### 2. n8n Workflow Setup
+### 2. n8n Workflow Setup (Clipdrop + Cloudinary)
 1. Import [`docs/n8n/image-processing-workflow.json`](docs/n8n/image-processing-workflow.json) into n8n.
-2. Configure n8n environment variables:
-   - `AI_BG_REMOVAL_API_URL` (e.g., `https://api.remove.bg/v1.0/removebg` or your self-hosted rembg/AI API)
-   - `AI_BG_REMOVAL_API_KEY`
-   - `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
-3. If your pipeline temporarily stages files on Cloudinary, add a final Cloudinary `destroy` node immediately after receiving the AI output so no user images remain stored.
-4. Ensure the **Webhook** node allows CORS requests from your frontend origin.
+2. Create a **Header Auth** (`httpHeaderAuth`) credential in n8n named `Clipdrop API Key` with header name `x-api-key` and your Clipdrop API key, then bind it to the **`Clipdrop - Remove Background`** node.
+3. Configure an unsigned upload preset in Cloudinary (locked to folder `snapcut-ai`) and set your Cloud Name and preset name in **`Cloudinary - Upload Transparent PNG`**.
+4. See the full setup & testing walkthrough in [`docs/n8n/SNAPCUT_N8N_WORKFLOW_GUIDE.md`](docs/n8n/SNAPCUT_N8N_WORKFLOW_GUIDE.md).
 5. Activate the workflow and set its Production URL as `VITE_N8N_WEBHOOK_URL` in `.env`.
 
 ### 3. Razorpay Billing (Future Activation)

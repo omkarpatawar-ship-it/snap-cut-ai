@@ -4,15 +4,22 @@ import type { AppServiceError, ProcessedImageResult } from '@/types';
 
 interface N8nJsonResponse {
   success?: boolean;
+  message?: string;
+  error?: string;
+  code?: string;
+  // Standard snake_case fields returned by the SnapCut AI n8n workflow
+  original_image_url?: string | null;
+  processed_image_url?: string | null;
+  processed_image_base64?: string;
+  cloudinary_public_id?: string | null;
+  processing_status?: string;
+  // CamelCase fallbacks
   processedImageBase64?: string;
   processedImageUrl?: string;
   mimeType?: string;
   processingTimeMs?: number;
   remainingCredits?: number;
   requestId?: string;
-  error?: string;
-  message?: string;
-  code?: string;
 }
 
 function createServiceError(
@@ -35,6 +42,13 @@ function base64ToBlob(base64: string, mimeType: string): Blob {
 }
 
 function mapHttpError(status: number, serverMessage?: string): AppServiceError {
+  if (status === 400 || status === 415) {
+    return createServiceError(
+      'VALIDATION_ERROR',
+      serverMessage || 'Invalid or unsupported image file.',
+      false
+    );
+  }
   if (status === 401) {
     return createServiceError(
       'AUTH_REQUIRED',
@@ -172,7 +186,7 @@ export async function removeBackgroundViaN8n(
     };
   }
 
-  // Case 2: n8n Respond to Webhook returns JSON with base64 or temporary URL
+  // Case 2: n8n Respond to Webhook returns JSON with Cloudinary URL or base64
   if (contentType.includes('application/json')) {
     const payload = (await response.json()) as N8nJsonResponse;
     if (payload.success === false || payload.error) {
@@ -183,36 +197,49 @@ export async function removeBackgroundViaN8n(
       );
     }
 
-    let blob: Blob;
+    const base64Payload = payload.processed_image_base64 || payload.processedImageBase64;
+    const remoteImageUrl = payload.processed_image_url || payload.processedImageUrl || undefined;
     const outputMime = payload.mimeType || 'image/png';
 
-    if (payload.processedImageBase64) {
-      blob = base64ToBlob(payload.processedImageBase64, outputMime);
-    } else if (payload.processedImageUrl) {
-      const imgResponse = await fetch(payload.processedImageUrl, {
-        signal: options?.signal,
-      });
-      if (!imgResponse.ok) {
-        throw createServiceError(
-          'PROCESSING_FAILED',
-          'Failed to retrieve the temporary processed image URL.',
-          true
-        );
+    let blob: Blob | undefined;
+    let processedUrl: string;
+
+    if (base64Payload) {
+      blob = base64ToBlob(base64Payload, outputMime);
+      processedUrl = URL.createObjectURL(blob);
+    } else if (remoteImageUrl) {
+      try {
+        const imgResponse = await fetch(remoteImageUrl, {
+          signal: options?.signal,
+        });
+        if (!imgResponse.ok) {
+          throw new Error(`Image fetch returned ${imgResponse.status}`);
+        }
+        blob = await imgResponse.blob();
+        processedUrl = URL.createObjectURL(blob);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          throw createServiceError('NETWORK_ERROR', 'Processing request was canceled.', true);
+        }
+        // Fallback directly to Cloudinary CDN URL if blob fetch is blocked
+        processedUrl = remoteImageUrl;
       }
-      blob = await imgResponse.blob();
     } else {
       throw createServiceError(
         'PROCESSING_FAILED',
-        'n8n response did not include a processed image payload.',
+        'n8n response did not include processed_image_url or image binary data.',
         true
       );
     }
 
-    const processedUrl = URL.createObjectURL(blob);
     return {
       processedUrl,
+      remoteImageUrl,
+      originalImageUrl: payload.original_image_url,
+      cloudinaryPublicId: payload.cloudinary_public_id ?? undefined,
+      processingStatus: payload.processing_status,
       blob,
-      mimeType: blob.type || 'image/png',
+      mimeType: blob?.type || outputMime,
       processingTimeMs: payload.processingTimeMs ?? Math.round(performance.now() - startMs),
       remainingCredits: payload.remainingCredits,
       requestId: payload.requestId,

@@ -8,7 +8,7 @@ interface ProtectedRouteProps {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
-  const { isConfigured, isLoading, user } = useAuth();
+  const { isLoading, user } = useAuth();
   const location = useLocation();
 
   if (isLoading) {
@@ -19,8 +19,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ children }) => {
     );
   }
 
-  // If Supabase is configured and user is not logged in, redirect to Login
-  if (isConfigured && !user) {
+  if (!user) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
 
