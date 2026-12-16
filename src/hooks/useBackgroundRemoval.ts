@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { removeBackgroundViaN8n } from '@/services/backgroundRemovalService';
+import { saveCutout } from '@/utils/cutoutStore';
 import { loadImageMetadata, validateImageFile } from '@/utils/imageValidation';
 import { useAuth } from './useAuth';
 import { useNotification } from './useNotification';
@@ -125,6 +126,9 @@ export function useBackgroundRemoval() {
       if (session) {
         void refreshProfile();
       }
+
+      // Persist the finished cut-out locally so it survives a page refresh.
+      void saveCutout(uploadedImage, processed);
     } catch (err) {
       const serviceError = err as AppServiceError;
       setError({
