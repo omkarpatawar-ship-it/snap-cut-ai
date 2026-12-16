@@ -16,8 +16,13 @@ dist-ssr
 .env.local
 .env.*.local
 
+# Vercel CLI credentials (kept inside the project so the sandbox can write them)
+.vercel-cli
+
 # Editor
 .vscode/*
 !.vscode/extensions.json
 .idea
 .DS_Store
+
+.vercel
